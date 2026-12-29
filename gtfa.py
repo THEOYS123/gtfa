@@ -1229,7 +1229,7 @@ def main() -> int:
     console.clear()
     console.print(Panel.fit(
         f"[bold cyan]{APP_DISPLAY_NAME} v{APP_VERSION}[/bold cyan]\n"
-        "HII.. WELCOME...."
+        "HII.. WELCOME....\n"
         "Repository manager untuk Termux / Linux\n"
         f"Owner contact: [link=https://t.me/flood1233]{OWNER_CONTACT}[/link]",
         border_style="cyan"
