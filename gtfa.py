@@ -38,7 +38,6 @@ except ImportError:
     print("Dependency belum terpasang: rich\nInstall: pip install rich")
     raise SystemExit(1)
 
-APP_NAME = "GTFA"  # ASCII-safe HTTP User-Agent
 APP_DISPLAY_NAME = "GTFA — GitHub Tools Full Akses"
 APP_VERSION = "2.0.0"
 OWNER_CONTACT = "t.me/flood1233"
@@ -46,7 +45,6 @@ API_ROOT = "https://api.github.com"
 API_VERSION = "2026-03-10"
 CONFIG_PATH = Path.home() / ".gtfa.json"
 REQUEST_TIMEOUT = (12, 90)
-MAX_FILE_BYTES = 90 * 1024 * 1024       # margin below GitHub's 100 MB blob API limit
 MAX_ZIP_TOTAL_BYTES = 500 * 1024 * 1024
 MAX_ZIP_FILES = 5000
 MAX_TREE_FILES = 90000
@@ -55,7 +53,6 @@ DEFAULT_IGNORE = [".git", "__pycache__", ".venv", "venv", "node_modules", ".idea
 console = Console()
 
 
-# ------------------------------- UI / helpers -------------------------------
 def pause(label: str = "Tekan Enter untuk melanjutkan") -> None:
     try:
         Prompt.ask(f"\n[dim]{label}[/dim]", default="")
@@ -148,7 +145,6 @@ def ensure_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     }
     for key, value in defaults.items():
         cfg.setdefault(key, value)
-    # Environment token is preferred when present, and is not written to disk.
     env_token = os.environ.get("GITHUB_TOKEN", "").strip()
     if env_token:
         cfg["token"] = env_token
@@ -181,7 +177,6 @@ def config_setup(cfg: Dict[str, Any], initial: bool = False) -> Dict[str, Any]:
     return updated
 
 
-# ------------------------------ GitHub API -----------------------------------
 class GitHubClient:
     def __init__(self, token: str, timeout: int = REQUEST_TIMEOUT[1]):
         if not token:
@@ -293,7 +288,6 @@ class GitHubClient:
                              json={"base_tree": base_tree_sha, "tree": entries})
         commit = self.json("POST", self.repo_ep(owner, repo, "/git/commits"), expected=(201,),
                            json={"message": message, "tree": new_tree["sha"], "parents": [base_commit_sha]})
-        # Non-force update prevents silently overwriting a commit made by another client.
         self.json("PATCH", self.repo_ep(owner, repo, f"/git/refs/heads/{quote(branch, safe='')}"), expected=(200,),
                   json={"sha": commit["sha"], "force": False})
         return commit["sha"]
@@ -306,7 +300,6 @@ class GitHubClient:
         return self.json("GET", self.repo_ep(owner, repo, "/pages"))
 
 
-# -------------------------- Repository operations ---------------------------
 def current_repo(cfg: Dict[str, Any]) -> Tuple[str, str, str]:
     owner = str(cfg.get("owner", "")).strip()
     repo = str(cfg.get("repo", "")).strip()
@@ -336,7 +329,6 @@ def commit_upload_entries(
         safe = normalize_repo_path(repo_path)
         if safe in seen:
             raise ValueError(f"Ada path duplikat pada daftar upload: {safe}")
-        # Git cannot keep a blob and a directory at the same path in one tree.
         for other in seen:
             if safe.startswith(other + "/") or other.startswith(safe + "/"):
                 raise ValueError(f"Konflik struktur path di daftar upload: '{safe}' dan '{other}'.")
@@ -348,7 +340,6 @@ def commit_upload_entries(
     if len(prepared) > MAX_TREE_FILES:
         raise ValueError(f"Jumlah file terlalu banyak (maksimum {MAX_TREE_FILES}).")
 
-    # Detect exact overwrites and file<->directory path conflicts before creating blobs.
     _, _, existing = get_tree_index(client, owner, repo, branch)
     prepared_paths = {path for path, _, _ in prepared}
     conflicts = set()
@@ -368,8 +359,6 @@ def commit_upload_entries(
             return
 
     tree_entries: List[Dict[str, Any]] = []
-    # Exact path overwrites are replaced by the uploaded blob below. Ancestor/descendant
-    # file conflicts must be explicitly deleted to avoid silently losing old content.
     for old_path in sorted(conflicts - prepared_paths):
         item = existing[old_path]
         tree_entries.append({"path": old_path, "mode": item.get("mode", "100644"), "type": "blob", "sha": None})
@@ -494,7 +483,6 @@ def zip_file_sources(archive_path: Path, target_base: str, include_archive_name:
 
         normalized: List[Tuple[zipfile.ZipInfo, List[str], int]] = []
         for info in infos:
-            # Unix file type 0120000 means symbolic link. Never materialize symlinks.
             unix_mode = (info.external_attr >> 16) & 0xFFFF
             if (unix_mode & 0o170000) == 0o120000:
                 raise ValueError(f"ZIP berisi symbolic link yang ditolak: {info.filename}")
@@ -510,8 +498,6 @@ def zip_file_sources(archive_path: Path, target_base: str, include_archive_name:
                 raise ValueError(f"Rasio kompresi terlalu tinggi (kemungkinan ZIP bomb): {info.filename}")
             normalized.append((info, list(PurePosixPath(internal).parts), unix_mode))
 
-        # ZIP tertentu sudah berisi satu folder pembungkus dengan nama sama seperti
-        # nama ZIP (contoh site.zip -> site/index.html). Hindari path site/site/... .
         same_named_wrapper = bool(include_archive_name) and all(
             len(parts) > 1 and parts[0] == archive_path.stem for _, parts, _ in normalized
         )
@@ -526,7 +512,6 @@ def zip_file_sources(archive_path: Path, target_base: str, include_archive_name:
             if repo_path in seen:
                 raise ValueError(f"Path duplikat di dalam ZIP: {repo_path}")
             seen.add(repo_path)
-            # Capture member name and archive path safely; open archive anew for each reader.
             member_name = info.filename
             def read_member(path=archive_path, name=member_name):
                 with zipfile.ZipFile(path, "r") as zf, zf.open(name, "r") as stream:
@@ -699,8 +684,6 @@ def op_rename(cfg: Dict[str, Any], branch_override: Optional[str] = None) -> Non
         return
     destination_paths = [new] if is_file else [new + p[len(old):] for p in source_paths]
     source_set = set(source_paths)
-    # For a directory move, consider the entire destination subtree. Extra files there
-    # are removed as part of replacement, so they must be explicitly disclosed.
     destination_existing = [p for p in index
                             if (p == new or p.startswith(new + "/") or new.startswith(p + "/"))
                             and p not in source_set]
@@ -729,7 +712,6 @@ def op_rename(cfg: Dict[str, Any], branch_override: Optional[str] = None) -> Non
     console.print(f"[green]Rename/move berhasil dalam satu commit. {sha}[/green]")
 
 
-# ------------------------------- Branch tools -------------------------------
 def op_switch_repo(cfg: Dict[str, Any]) -> None:
     client = make_client(cfg)
     mode = Prompt.ask("Pilih repo: [1] ketik owner/repo [2] pilih dari daftar", choices=["1", "2"], default="2")
@@ -744,7 +726,6 @@ def op_switch_repo(cfg: Dict[str, Any]) -> None:
             console.print("[yellow]Tidak ada repository yang dapat diakses.[/yellow]")
             return
         table = Table(title="Repository yang bisa diakses", box=box.SIMPLE)
-        table.add_column("#", justify="right")
         table.add_column("Repository")
         table.add_column("Visibility")
         table.add_column("Default branch")
@@ -780,7 +761,6 @@ def op_switch_branch(cfg: Dict[str, Any]) -> None:
         console.print("[yellow]Repository belum memiliki branch yang bisa ditampilkan.[/yellow]")
         return
     table = Table(title=f"Branches • {owner}/{repo}", box=box.SIMPLE)
-    table.add_column("#")
     table.add_column("Nama")
     table.add_column("Protected")
     for i, branch in enumerate(branches, 1):
@@ -810,7 +790,6 @@ def op_create_branch(cfg: Dict[str, Any]) -> None:
         console.print(f"[green]Branch {new_branch} dibuat dan diaktifkan.[/green]")
 
 
-# ------------------------------- GitHub Pages -------------------------------
 def pages_request(client: GitHubClient, method: str, owner: str, repo: str, payload: Optional[Dict[str, Any]] = None,
                   expected: Sequence[int] = (200,)) -> Any:
     endpoint = client.repo_ep(owner, repo, "/pages")
@@ -871,7 +850,6 @@ def op_pages_create(cfg: Dict[str, Any]) -> None:
         "  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
         f"  <title>{page_title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')}</title>\n"
         "  <style>body{font:16px system-ui,sans-serif;max-width:760px;margin:12vh auto;padding:24px;line-height:1.6}"
-        "a{color:#0969da}</style>\n</head>\n<body>\n"
         f"  <h1>{page_title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')}</h1>\n"
         f"  <p>Website ini dibuat melalui {APP_NAME}.</p>\n"
         f"  <p><a href=\"https://github.com/{owner}/{repo}\">Lihat repository</a></p>\n"
@@ -1032,7 +1010,6 @@ def op_backup_branch(cfg: Dict[str, Any], branch_override: Optional[str] = None)
     console.print(f"[green]Backup selesai: {destination} ({len(index)} file).[/green]")
 
 
-# -------------------------- Auto-sync (stdlib) -------------------------------
 def snapshot_folder(root: Path, ignore: Sequence[str]) -> Dict[str, Tuple[int, int]]:
     snapshot: Dict[str, Tuple[int, int]] = {}
     for path in root.rglob("*"):
@@ -1105,7 +1082,6 @@ def dev_auto_sync(cfg: Dict[str, Any]) -> None:
         console.print("\n[cyan]Auto-sync dihentikan.[/cyan]")
 
 
-# --------------------------------- Menus --------------------------------------
 def show_header(cfg: Dict[str, Any]) -> None:
     owner = cfg.get("owner") or "-"
     repo = cfg.get("repo") or "-"
@@ -1231,7 +1207,6 @@ def main_menu_loop() -> None:
             dev_menu(cfg)
         elif choice == "13":
             cfg = change_config(cfg)
-            # Validate the new credentials immediately instead of failing later.
             try:
                 active_client = make_client(cfg)
                 active_client.test_auth()
@@ -1254,6 +1229,7 @@ def main() -> int:
     console.clear()
     console.print(Panel.fit(
         f"[bold cyan]{APP_DISPLAY_NAME} v{APP_VERSION}[/bold cyan]\n"
+        "HII.. WELCOME...."
         "Repository manager untuk Termux / Linux\n"
         f"Owner contact: [link=https://t.me/flood1233]{OWNER_CONTACT}[/link]",
         border_style="cyan"
