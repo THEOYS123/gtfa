@@ -6,6 +6,14 @@
 
 GTFA adalah pengelola repository GitHub berbasis CLI. Tujuannya membuat operasi repository, upload, download, backup, dan GitHub Pages lebih praktis langsung dari terminal.
 
+# Pemberitahuan
+
+New version: this tool has evolved from 2025 to 2027, but this is the first time I’ve updated GTFA. 
+
+---
+
+Versi baru: alat ini telah berkembang dari 2025 hingga 2027, tetapi ini pertama kalinya saya memperbarui GTFA. 
+
 ## Fitur
 
 - Upload file, folder, dan ZIP.
@@ -23,10 +31,8 @@ GTFA adalah pengelola repository GitHub berbasis CLI. Tujuannya membuat operasi 
 ## Instalasi di Termux
 
 ```bash
-pkg update -y
-pkg install python unzip -y
-unzip GTFA_v2.0.0.zip
-cd GTFA
+git clone https://github.com/THEOYS123/gtfa
+cd gtfa
 chmod +x install.sh
 ./install.sh
 ```
